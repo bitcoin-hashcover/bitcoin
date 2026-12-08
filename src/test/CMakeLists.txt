@@ -103,6 +103,7 @@ add_executable(test_bitcoin
   serfloat_tests.cpp
   serialize_tests.cpp
   settings_tests.cpp
+  shrincs_tests.cpp
   sighash_tests.cpp
   sigopcount_tests.cpp
   skiplist_tests.cpp
@@ -154,6 +155,7 @@ target_json_data_sources(test_bitcoin
   data/key_io_invalid.json
   data/key_io_valid.json
   data/script_tests.json
+  data/shrincs_vectors.json
   data/sighash.json
   data/siphash.json
   data/tx_invalid.json
