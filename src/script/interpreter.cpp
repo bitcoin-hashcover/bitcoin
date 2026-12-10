@@ -2055,15 +2055,13 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
         }
         execdata.m_tapleaf_hash_init = true;
-        if (control.size() == P2MR_CONTROL_BASE_SIZE) {
-            // A script tree of depth zero, which has a single leaf, is not executed:
-            // it is reserved for soft-fork upgrades and anyone can spend it.
-            if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION) {
-                return set_error(serror, SCRIPT_ERR_DISCOURAGE_P2MR_DEPTH_ZERO);
-            }
-            return set_success(serror);
+        if ((control[0] & TAPROOT_LEAF_MASK) == TAPROOT_LEAF_TAPSCRIPT) {
+            // Tapscript (leaf version 0xc0), at every depth of the tree (BIP 360 0.13.0)
+            exec_script = CScript(script.begin(), script.end());
+            execdata.m_validation_weight_left = ::GetSerializeSize(witness) + VALIDATION_WEIGHT_OFFSET;
+            execdata.m_validation_weight_left_init = true;
+            return ExecuteWitnessScript(std::move(stack), exec_script, flags, SigVersion::TAPSCRIPT, checker, execdata, serror);
         }
-        // No leaf version is defined yet.
         if (flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION) {
             return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_TAPROOT_VERSION);
         }

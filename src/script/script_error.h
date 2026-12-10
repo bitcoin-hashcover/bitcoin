@@ -82,7 +82,6 @@ typedef enum ScriptError_t
 
     /* Pay-to-Merkle-Root */
     SCRIPT_ERR_P2MR_CONTROL_BIT,
-    SCRIPT_ERR_DISCOURAGE_P2MR_DEPTH_ZERO,
 
     /* Constant scriptCode */
     SCRIPT_ERR_OP_CODESEPARATOR,
