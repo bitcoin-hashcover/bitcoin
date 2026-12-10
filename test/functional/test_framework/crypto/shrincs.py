@@ -5,8 +5,11 @@
 #
 # This is the reference implementation of SHRINCS, copied unchanged below this
 # header from impl/shrincs.py of https://github.com/SHRINCS/shrincs-bip at commit
-# f6ec72bce4835a4b881a759c464c34c1aeb6d7a8, where it is licensed under CC0-1.0 OR MIT.
-# It needs Python 3.11 or later.
+# f6ec72bce4835a4b881a759c464c34c1aeb6d7a8, where it is licensed under CC0-1.0 OR MIT,
+# except that every int.to_bytes and int.from_bytes call names its byte order ("big", the
+# default since Python 3.11), so that it runs on the Python versions Bitcoin Core supports.
+# Its type annotations (Bytes[n], Array[...]) are documentation, not checked by mypy.
+# mypy: ignore-errors
 #
 # WARNING: test-only code. It is slow and does not protect keys or signing state.
 
@@ -250,12 +253,12 @@ class Address:
     """
     Serializes the common prefix, address type, and three payload words to 22 bytes.
     """
-    return (self.height.to_bytes(1)
-            + self.index.to_bytes(8)
-            + address_type.to_bytes(1)
-            + word1.to_bytes(4)
-            + word2.to_bytes(4)
-            + word3.to_bytes(4))
+    return (self.height.to_bytes(1, "big")
+            + self.index.to_bytes(8, "big")
+            + address_type.to_bytes(1, "big")
+            + word1.to_bytes(4, "big")
+            + word2.to_bytes(4, "big")
+            + word3.to_bytes(4, "big"))
 
 @dataclass(frozen=True)
 class WotsTwHash(Address):
@@ -468,7 +471,7 @@ def H_grind(pk_seed: Bytes[16], ADRS: WotsCGrind, digest: Bytes[32], counter: UI
 
   This function is only used in the stateful path, and by both the signer and the verifier.
   """
-  return sha256(pk_seed + zeros(48) + ADRS.to_bytes()[:10] + digest + zeros(8) + counter.to_bytes(2))[:16]
+  return sha256(pk_seed + zeros(48) + ADRS.to_bytes()[:10] + digest + zeros(8) + counter.to_bytes(2, "big"))[:16]
 
 def PRF(
     pk_seed: Bytes[16], sk_seed: Bytes[16], ADRS: Union[WotsTwPrf, WotsCPrf, ForsPrf]
@@ -531,7 +534,7 @@ def H_msg_sf(
 
   Note that `pk_seed` is not padded in this tweakable hash function.
   """
-  leaf = leaf_height.to_bytes(1) + leaf_index.to_bytes(8)
+  leaf = leaf_height.to_bytes(1, "big") + leaf_index.to_bytes(8, "big")
   return sha256(R + pk_seed + sha256(R + pk_seed + sf_root + leaf + M) + leaf)
 
 def PRF_msg_sl(sk_prf: Bytes[16], opt_rand: Bytes[16], M: bytes) -> Bytes[16]:
@@ -572,7 +575,7 @@ def PRF_msg_sf(
 
   This function is only used in the stateful path, and only by the signer.
   """
-  leaf = leaf_height.to_bytes(1) + leaf_index.to_bytes(8)
+  leaf = leaf_height.to_bytes(1, "big") + leaf_index.to_bytes(8, "big")
   return hmac_sha256(key=sk_prf + replicate(0xFF, 48), message=pk_seed + leaf + M)[:16]
 
 
@@ -680,7 +683,7 @@ def wots_tw_message_to_indexes_alt(message: Bytes[16]) -> Array[UInt16, WOTS_TW_
   SPHX_WOTS_CHECKSUM_BYTE_LEN = ceildiv(WOTS_TW_CHAIN_COUNT2 * WOTS_TW_CHAIN_BITS, 8)
   msg_indexes = base_2b(message, WOTS_TW_CHAIN_BITS, WOTS_TW_CHAIN_COUNT1)
   checksum = (WOTS_TW_CHECKSUM_MAX - sum(msg_indexes)) << SPHX_WOTS_CHECKSUM_SHIFT
-  checksum_bytes = checksum.to_bytes(SPHX_WOTS_CHECKSUM_BYTE_LEN)
+  checksum_bytes = checksum.to_bytes(SPHX_WOTS_CHECKSUM_BYTE_LEN, "big")
   checksum_indexes = base_2b(checksum_bytes, WOTS_TW_CHAIN_BITS, WOTS_TW_CHAIN_COUNT2)
   return msg_indexes + checksum_indexes
 
@@ -924,7 +927,7 @@ def wots_c_sign(
     signature[i] = wots_c_chain_iter(
       sk, 0, indexes[i], pk_seed, node_height, node_index, i
     )
-  return counter.to_bytes(2) + concat(signature)
+  return counter.to_bytes(2, "big") + concat(signature)
 
 def wots_c_pubkey_from_sig(
     signature: Bytes[2 + WOTS_C_CHAINS_SIZE],
@@ -948,7 +951,7 @@ def wots_c_pubkey_from_sig(
 
   This function is only used in the stateful path, and only by the verifier.
   """
-  counter = int.from_bytes(signature[0:2])
+  counter = int.from_bytes(signature[0:2], "big")
   indexes = wots_c_map_digest(pk_seed, message_digest, node_height, node_index, counter)
 
   # Reject if counter doesn't satisfy the constant-sum requirement.
@@ -1518,8 +1521,8 @@ def slh_dsa_digest_message(
 
   leaf_index_digest = digest[FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE : SPHX_DIGEST_PREFIX_SIZE]
 
-  tree_index = int.from_bytes(tree_index_digest) % (2**SPHX_TREE_INDEX_BITS)
-  leaf_index = int.from_bytes(leaf_index_digest) % (2**SPHX_XMSS_HEIGHT)
+  tree_index = int.from_bytes(tree_index_digest, "big") % (2**SPHX_TREE_INDEX_BITS)
+  leaf_index = int.from_bytes(leaf_index_digest, "big") % (2**SPHX_XMSS_HEIGHT)
   return (fors_digest, tree_index, leaf_index)
 
 
@@ -1558,7 +1561,7 @@ def slh_dsa_sign(
 
   Corresponds to SLH-DSA Algorithm 22[^slhdsa].
   """
-  contextualized_msg = (0).to_bytes(1) + len(ctx).to_bytes(1) + ctx + message
+  contextualized_msg = (0).to_bytes(1, "big") + len(ctx).to_bytes(1, "big") + ctx + message
 
   if opt_rand is None:
     opt_rand = pk_seed # deterministic mode
@@ -1600,7 +1603,7 @@ def slh_dsa_verify(
 
   Corresponds to SLH-DSA Algorithm 24[^slhdsa].
   """
-  contextualized_msg = (0).to_bytes(1) + len(ctx).to_bytes(1) + ctx + message
+  contextualized_msg = (0).to_bytes(1, "big") + len(ctx).to_bytes(1, "big") + ctx + message
 
   if len(signature) != SPHX_SIGNATURE_SIZE:
     return False
@@ -1793,7 +1796,7 @@ def shrincs_sign(
 
   # Bind the stateful signature to the stateless keypair and context in the
   # same manner as the stateless component.
-  bound_message = (0).to_bytes(1) + len(ctx).to_bytes(1) + ctx + sl_root + message
+  bound_message = (0).to_bytes(1, "big") + len(ctx).to_bytes(1, "big") + ctx + sl_root + message
 
   R = PRF_msg_sf(sk_prf, pk_seed, leaf_height, leaf_index, bound_message)
 
@@ -1809,7 +1812,7 @@ def shrincs_sign(
 
   leaf_depth = FXMSS_HEIGHT - leaf_height
   # Encode the leaf index using the byte width of 2**min(leaf_depth, FXMSS_INDEX_BITS) - 1.
-  leaf_index_bytes = leaf_index.to_bytes(ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8))
+  leaf_index_bytes = leaf_index.to_bytes(ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8), "big")
 
   return bytes([leaf_height]) + R + leaf_index_bytes + fxmss_signature
 
@@ -1871,7 +1874,7 @@ def shrincs_verify(
     leaf_height = indicator
     leaf_depth = FXMSS_HEIGHT - leaf_height
     leaf_index_size = ceildiv(min(leaf_depth, FXMSS_INDEX_BITS), 8)
-    leaf_index = int.from_bytes(signature[17 : 17+leaf_index_size])
+    leaf_index = int.from_bytes(signature[17 : 17+leaf_index_size], "big")
 
     # At the index width or deeper, every encoded index fits and the bound would overflow.
     if leaf_depth < FXMSS_INDEX_BITS and leaf_index >= 2**leaf_depth:
@@ -1885,7 +1888,7 @@ def shrincs_verify(
 
     # Stateful signatures must be bound to the stateless keypair and context
     # in the same manner as the stateless component.
-    bound_message = (0).to_bytes(1) + len(ctx).to_bytes(1) + ctx + sl_root + message
+    bound_message = (0).to_bytes(1, "big") + len(ctx).to_bytes(1, "big") + ctx + sl_root + message
 
     message_digest = H_msg_sf(
       R, pk_seed, sf_root, leaf_height, leaf_index, bound_message
