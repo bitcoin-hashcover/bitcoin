@@ -318,22 +318,15 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             }
         }
 
-        // Check policy limits for P2MR spends:
-        // - No annexes
-        if (witnessversion == 2 && witnessprogram.size() == WITNESS_V2_P2MR_SIZE && !p2sh) {
-            // P2MR spend (non-P2SH-wrapped, version 2, witness program size 32; see BIP 360)
-            const auto& stack = tx.vin[i].scriptWitness;
-            if (stack.size() >= 3 && !stack.back().empty() && stack.back()[0] == ANNEX_TAG) {
-                // Annexes are nonstandard as long as no semantics are defined for them.
-                return false;
-            }
-        }
-
-        // Check policy limits for Taproot spends:
+        // Check policy limits for Taproot and P2MR spends:
         // - MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE limit for stack item size
         // - No annexes
-        if (witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh) {
-            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341)
+        // A P2MR spend is a Taproot script path spend without a key path (see BIP 360), so the same limits apply.
+        const bool taproot{witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh};
+        const bool p2mr{witnessversion == 2 && witnessprogram.size() == WITNESS_V2_P2MR_SIZE && !p2sh};
+        if (taproot || p2mr) {
+            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341),
+            // or P2MR spend (non-P2SH-wrapped, version 2, witness program size 32; see BIP 360)
             const auto& stack = tx.vin[i].scriptWitness;
             // The last element (the stack is not empty), which is looked up only once.
             const auto last = stack.back();
@@ -353,8 +346,8 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                     }
                 }
             } else if (stack.size() == 1) {
-                // Key path spend (1 stack element after removing optional annex)
-                // (no policy rules apply)
+                // Taproot key path spend (1 stack element after removing optional annex)
+                // (no policy rules apply; for P2MR it is invalid by consensus rules)
             } else {
                 // 0 stack elements; this is already invalid by consensus rules
                 return false;
