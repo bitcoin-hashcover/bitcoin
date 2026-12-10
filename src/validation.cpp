@@ -1125,7 +1125,12 @@ bool MemPoolAccept::PolicyScriptChecks(Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    const script_verify_flags scriptVerifyFlags = (m_pool.m_opts.require_standard ? STANDARD_SCRIPT_VERIFY_FLAGS : m_active_chainstate.m_chainman.m_all_consensus_script_flags);
+    script_verify_flags scriptVerifyFlags = (m_pool.m_opts.require_standard ? STANDARD_SCRIPT_VERIFY_FLAGS : m_active_chainstate.m_chainman.m_all_consensus_script_flags);
+    // Until a deployment of this branch is active for the next block, its rules stay unknown
+    // to the mempool: spends that use them are non-standard, as before the soft fork.
+    const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
+    const ChainstateManager& chainman{m_active_chainstate.m_chainman};
+    if (!DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_P2MR)) scriptVerifyFlags &= ~SCRIPT_VERIFY_P2MR;
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
