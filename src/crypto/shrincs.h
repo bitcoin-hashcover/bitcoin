@@ -6,6 +6,7 @@
 #define BITCOIN_CRYPTO_SHRINCS_H
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 /**
@@ -15,6 +16,8 @@
  * path (FXMSS over WOTS+C) and a stateless fallback (an SLH-DSA variant),
  * both committed to by one 48-byte public key. This implements the draft at
  * https://github.com/SHRINCS/shrincs-bip, commit f6ec72bce4835a4b881a759c464c34c1aeb6d7a8.
+ * The SHRINCS BIP as submitted (bitcoin/bips#2407, version 0.2.0, commit
+ * 7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de) keeps the same shrincs_verify.
  *
  * Only verification is implemented: nothing here handles secret data.
  */
@@ -31,6 +34,13 @@ inline constexpr size_t STATELESS_SIGNATURE_SIZE{5777};
 inline constexpr size_t SIGNATURE_SIZE_MAX{STATELESS_SIGNATURE_SIZE};
 /** Largest context string. */
 inline constexpr size_t CONTEXT_SIZE_MAX{255};
+
+/**
+ * The size of every well-formed signature whose first (indicator) byte is
+ * indicator: STATELESS_SIGNATURE_SIZE for 255, else that of a stateful
+ * signature by a leaf at depth 255 - indicator.
+ */
+size_t SignatureSize(uint8_t indicator);
 
 /**
  * Verify a SHRINCS signature (shrincs_verify in the specification).
