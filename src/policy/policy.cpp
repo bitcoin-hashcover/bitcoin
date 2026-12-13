@@ -11,6 +11,7 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <crypto/shrincs.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -21,7 +22,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <ranges>
+#include <span>
 #include <vector>
 
 CAmount GetDustThreshold(const CTxOut& txout, const CFeeRate& dustRelayFeeIn)
@@ -262,6 +265,26 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
     return state;
 }
 
+static_assert(MAX_STANDARD_CHECKSHRINCS_STACK_ITEM_SIZE == shrincs::SIGNATURE_SIZE_MAX + 1);
+
+/** Whether a leaf script of version 0xc0 (BIP 342 tapscript), of Taproot or P2MR, contains
+ *  OP_CHECKSHRINCS*, so that its stack items may have up to MAX_STANDARD_CHECKSHRINCS_STACK_ITEM_SIZE
+ *  bytes rather than MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE. Before bip-checkshrincs is active the
+ *  opcodes are OP_SUCCESSx, which the script checks refuse as non-standard. */
+static bool ContainsCheckShrincs(std::span<const unsigned char> script_bytes)
+{
+    const CScript script(script_bytes.begin(), script_bytes.end());
+    CScript::const_iterator pc{script.begin()};
+    opcodetype opcode;
+    while (pc < script.end()) {
+        if (!script.GetOp(pc, opcode)) break;
+        if (opcode == OP_CHECKSHRINCS || opcode == OP_CHECKSHRINCSVERIFY || opcode == OP_CHECKSHRINCSADD) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 {
     if (tx.IsCoinBase())
@@ -318,11 +341,16 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             }
         }
 
-        // Check policy limits for Taproot spends:
+        // Check policy limits for Taproot and P2MR spends:
         // - MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE limit for stack item size
+        //   (MAX_STANDARD_CHECKSHRINCS_STACK_ITEM_SIZE if the script contains OP_CHECKSHRINCS*)
         // - No annexes
-        if (witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh) {
-            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341)
+        // A P2MR spend is a Taproot script path spend without a key path (see BIP 360), so the same limits apply.
+        const bool taproot{witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh};
+        const bool p2mr{witnessversion == 2 && witnessprogram.size() == WITNESS_V2_P2MR_SIZE && !p2sh};
+        if (taproot || p2mr) {
+            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341),
+            // or P2MR spend (non-P2SH-wrapped, version 2, witness program size 32; see BIP 360)
             const auto& stack = tx.vin[i].scriptWitness;
             // The last element (the stack is not empty), which is looked up only once.
             const auto last = stack.back();
@@ -336,14 +364,19 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 if (control_block.empty()) return false; // Empty control block is invalid
                 if ((control_block[0] & TAPROOT_LEAF_MASK) == TAPROOT_LEAF_TAPSCRIPT) {
                     // Leaf version 0xc0 (aka Tapscript, see BIP 342)
-                    // Ignore the script and control block.
+                    // Ignore the script and control block. The script is scanned for OP_CHECKSHRINCS*
+                    // only when an item is larger than MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE.
+                    std::optional<bool> checkshrincs;
                     for (const auto item : stack | std::views::take(stack.size() - 2)) {
-                        if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
+                        if (item.size() <= MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) continue;
+                        if (item.size() > MAX_STANDARD_CHECKSHRINCS_STACK_ITEM_SIZE) return false;
+                        if (!checkshrincs) checkshrincs = ContainsCheckShrincs(stack[stack.size() - 2]);
+                        if (!*checkshrincs) return false;
                     }
                 }
             } else if (stack.size() == 1) {
-                // Key path spend (1 stack element after removing optional annex)
-                // (no policy rules apply)
+                // Taproot key path spend (1 stack element after removing optional annex)
+                // (no policy rules apply; for P2MR it is invalid by consensus rules)
             } else {
                 // 0 stack elements; this is already invalid by consensus rules
                 return false;
