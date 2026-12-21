@@ -1,0 +1,68 @@
+name: Hashstone script vectors
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &vector_paths
+      - '.github/workflows/hashstone-vectors.yml'
+      - 'contrib/hashstone-vectors/**'
+      - 'src/test/data/pq_script_assets.json'
+      - 'src/test/pq_script_assets_tests.cpp'
+      - 'src/test/transaction_tests.cpp'
+      - 'src/crypto/shrincs.*'
+      - 'src/script/interpreter.*'
+      - 'src/script/p521.*'
+      - 'src/secp521r1/**'
+  push:
+    paths: *vector_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hashstone-vectors-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  replay:
+    name: Replay ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: checkout
+          - profile: p521
+            report: results/p521-2026-12-21.json
+          - profile: hashcover
+            report: results/2026-12-21.json
+    defaults:
+      run:
+        working-directory: contrib/hashstone-vectors
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test fixture comparison and reporting
+        run: python3 -m unittest -v
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ libboost-dev
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Replay the checked-out Core commit against rbitcoin
+        if: matrix.profile == 'checkout'
+        run: python3 native.py --checkout ../.. --jobs 3 --output "$RUNNER_TEMP/results.json"
+      - name: Reproduce the pinned report
+        if: matrix.profile != 'checkout'
+        env:
+          PROFILE: ${{ matrix.profile }}
+          REPORT: ${{ matrix.report }}
+        run: |
+          python3 native.py --profile "$PROFILE" --jobs 3 --output "$RUNNER_TEMP/results.json"
+          diff -u "$REPORT" "$RUNNER_TEMP/results.json"

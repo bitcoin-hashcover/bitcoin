@@ -1,0 +1,728 @@
+{
+  "core_revision": "a1ccb975db4e16aa95f54bbc741a4b2460e0c4b8",
+  "rbitcoin_revision": "e3b2f3ed59581627aeadb33c5d6021864a67823a",
+  "summary": {
+    "shared": 104,
+    "accepted_by_both": 58,
+    "rejected_by_both": 46,
+    "rbitcoin_only_checked_separately": 49
+  },
+  "results": [
+    {
+      "case": "p2mr/secp: secp256k1 key, valid signature",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/secp: secp256k1 key, invalid signature",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Schnorr signature",
+      "rbitcoin_error": "tapscript CHECKSIG failed"
+    },
+    {
+      "case": "p2mr/secp: secp256k1 key, empty signature leaves false",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Script evaluated without error but finished with a false/empty top stack element",
+      "rbitcoin_error": "script false"
+    },
+    {
+      "case": "p2mr/future: leaf version 0xc2 succeeds unexecuted",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/secp: lowest bit of the control byte unset",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "The lowest bit of the first byte of a P2MR control block must be set",
+      "rbitcoin_error": "P2MR_CONTROL_BIT"
+    },
+    {
+      "case": "p2mr/secp: control block of 1 + 32m + 1 bytes",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Taproot control block size",
+      "rbitcoin_error": "TAPROOT_WRONG_CONTROL_SIZE"
+    },
+    {
+      "case": "p2mr/secp: control block with a Taproot internal key",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Witness program hash mismatch",
+      "rbitcoin_error": "WITNESS_PROGRAM_MISMATCH"
+    },
+    {
+      "case": "p2mr/secp: Merkle path of another leaf",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Witness program hash mismatch",
+      "rbitcoin_error": "WITNESS_PROGRAM_MISMATCH"
+    },
+    {
+      "case": "p2mr/secp: with an annex the signature does not cover",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Schnorr signature",
+      "rbitcoin_error": "tapscript CHECKSIG failed"
+    },
+    {
+      "case": "p2mr/secp: with an annex the signature covers",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/future: leaf version 0xc2 with an annex",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/leaf: 2-of-2 of secp256k1 keys",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/leaf: empty signatures leave 0",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Script evaluated without error but finished with a false/empty top stack element",
+      "rbitcoin_error": "script false"
+    },
+    {
+      "case": "p2mr/leaf: invalid signature",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Schnorr signature",
+      "rbitcoin_error": "tapscript CHECKSIG failed"
+    },
+    {
+      "case": "p2mr/shrincs: SHRINCS key, stateful signature",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/shrincs: SHRINCS key, stateless signature (5777 bytes)",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/shrincs: SHRINCS key, invalid signature",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "p2mr/shrincs2: 2-of-2 of SHRINCS and secp256k1 keys",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/secp: an initial stack element of 521 bytes",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Push value size limit exceeded",
+      "rbitcoin_error": "PUSH_SIZE"
+    },
+    {
+      "case": "p2mr/secp: 1001 initial stack elements",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Stack size limit exceeded",
+      "rbitcoin_error": "stack size"
+    },
+    {
+      "case": "p2mr/future: leaf version 0xc2 is not tapscript, so no limit applies",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/secp: 999 initial stack elements of 520 bytes run (the key push makes 1000)",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Stack size must be exactly one after execution",
+      "rbitcoin_error": "cleanstack"
+    },
+    {
+      "case": "p2mr/deep: a Merkle path of 128 nodes",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "p2mr/deep: a Merkle path of 129 nodes",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Taproot control block size",
+      "rbitcoin_error": "TAPROOT_WRONG_CONTROL_SIZE"
+    },
+    {
+      "case": "p2mr/short: one element",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Witness program hash mismatch",
+      "rbitcoin_error": "WITNESS_PROGRAM_MISMATCH"
+    },
+    {
+      "case": "p2mr/short: two elements, the last an annex",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Witness program hash mismatch",
+      "rbitcoin_error": "WITNESS_PROGRAM_MISMATCH"
+    },
+    {
+      "case": "checkshrincs/single: stateful signature, SIGHASH_DEFAULT",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: explicit SIGHASH_ALL (S + 1 bytes)",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: explicit SIGHASH_SINGLE",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: explicit hash type 0x00",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature hash type",
+      "rbitcoin_error": "SHRINCS_SIG_HASHTYPE"
+    },
+    {
+      "case": "checkshrincs/single: explicit hash type 0x04",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature hash type",
+      "rbitcoin_error": "SHRINCS_SIG_HASHTYPE"
+    },
+    {
+      "case": "checkshrincs/single: S + 2 bytes",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature size",
+      "rbitcoin_error": "SHRINCS_SIG_SIZE"
+    },
+    {
+      "case": "checkshrincs/single: S - 1 bytes",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature size",
+      "rbitcoin_error": "SHRINCS_SIG_SIZE"
+    },
+    {
+      "case": "checkshrincs/single: stateful signature at depth 21 (3-byte leaf index)",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: stateless signature (5777 bytes)",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: stateless signature, explicit SIGHASH_ALL",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: altered byte",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/single: signature over key_version 0",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/single: signature with an empty context",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/single: signature by another key",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/empty_ok: empty signature: false, no weight",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/unknown: 49-byte key, an unknown type: any signature passes",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/unknown_relay: 49-byte key, an unknown type: relay rejects it",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/unknown_false: 49-byte key, empty signature: false",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/unknownadd: 49-byte key, OP_CHECKSHRINCSADD: adds 1",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/xonly: 32-byte key, an unknown type here: any signature passes",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/empty_key: empty key, empty signature: fails",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Empty public key in tapscript",
+      "rbitcoin_error": "tapscript empty pubkey"
+    },
+    {
+      "case": "checkshrincs/empty_key: empty key, signature: fails",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Empty public key in tapscript",
+      "rbitcoin_error": "tapscript empty pubkey"
+    },
+    {
+      "case": "checkshrincs/unknown_many: 200 checks of a 1-byte key: no weight",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: stateful indicator: charged 75, then verified",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature size",
+      "rbitcoin_error": "SHRINCS_SIG_SIZE"
+    },
+    {
+      "case": "checkshrincs/single: stateless indicator: charged 750 before verification",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Too much signature validation relative to witness weight",
+      "rbitcoin_error": "tapscript validation weight"
+    },
+    {
+      "case": "checkshrincs/mix_stateful: OP_CHECKSIG* checks then one SHRINCS check: budget of exactly 1625 suffices",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/mix_stateful: OP_CHECKSIG* checks then one SHRINCS check: budget of 1624 does not",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Too much signature validation relative to witness weight",
+      "rbitcoin_error": "tapscript validation weight"
+    },
+    {
+      "case": "checkshrincs/mix_stateless: OP_CHECKSIG* checks then one SHRINCS check: budget of exactly 6650 suffices",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/mix_stateless: OP_CHECKSIG* checks then one SHRINCS check: budget of 6649 does not",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Too much signature validation relative to witness weight",
+      "rbitcoin_error": "tapscript validation weight"
+    },
+    {
+      "case": "checkshrincs/verify: OP_CHECKSHRINCSVERIFY, valid signature",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/verify: OP_CHECKSHRINCSVERIFY, empty signature",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Script failed an OP_CHECKSHRINCSVERIFY operation",
+      "rbitcoin_error": "CHECKSHRINCSVERIFY"
+    },
+    {
+      "case": "checkshrincs/add2: 2-of-2",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/add2: empty signature adds 0",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Script evaluated without error but finished with a false/empty top stack element",
+      "rbitcoin_error": "script false"
+    },
+    {
+      "case": "checkshrincs/add2: invalid second signature of the right length",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/hybrid: secp256k1 and SHRINCS in one script",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/hash: hash with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/size: size with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/drop: drop with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/nip: nip with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/swap: swap with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/alt: alt with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/rot: rot with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/2swap: 2swap with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/2rot: 2rot with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/roll: roll with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/dup: dup with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/2dup: 2dup with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/3dup: 3dup with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/over: over with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/2over: 2over with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/pick: pick with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/tuck: tuck with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/ifdup: ifdup with a 600-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/dup: dup of a 6000-byte element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/drop: a 6000-byte witness element",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/drop: a 6001-byte witness element",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Push value size limit exceeded",
+      "rbitcoin_error": "PUSH_SIZE"
+    },
+    {
+      "case": "checkshrincs/push_max: a 6000-byte push",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/push_over: a 6001-byte push",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Push value size limit exceeded",
+      "rbitcoin_error": "push too large"
+    },
+    {
+      "case": "checkshrincs/final: large element left as the result",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/plain_drop: no OP_CHECKSHRINCS*: the 520-byte limit stays",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Push value size limit exceeded",
+      "rbitcoin_error": "PUSH_SIZE"
+    },
+    {
+      "case": "checkshrincs/plain_push: no OP_CHECKSHRINCS*: the 520-byte push limit stays",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Push value size limit exceeded",
+      "rbitcoin_error": "push too large"
+    },
+    {
+      "case": "checkshrincs/success_wins: an undefined OP_SUCCESSx still succeeds",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: OP_SUCCESS210 with a garbage signature",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/dup: OP_SUCCESS210 in an unexecuted branch",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/single: SIGHASH_SINGLE without an output at its index",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature hash type",
+      "rbitcoin_error": "SHRINCS_SIG_HASHTYPE"
+    },
+    {
+      "case": "p2mr/short: no elements",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Witness program was passed an empty witness",
+      "rbitcoin_error": "WITNESS_PROGRAM_WITNESS_EMPTY"
+    },
+    {
+      "case": "p2mr/short: an empty control block",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid Taproot control block size",
+      "rbitcoin_error": "TAPROOT_WRONG_CONTROL_SIZE"
+    },
+    {
+      "case": "p2mr/inactive: invalid signature",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/codesep: signature with codeseparator position 0",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/codesep: signature without the codeseparator position",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Invalid SHRINCS signature",
+      "rbitcoin_error": "SHRINCS_SIG"
+    },
+    {
+      "case": "checkshrincs/under: OP_CHECKSHRINCS with one stack item",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Operation not valid with the current stack size",
+      "rbitcoin_error": "stack empty"
+    },
+    {
+      "case": "checkshrincs/under_verify: OP_CHECKSHRINCSVERIFY with one stack item",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Operation not valid with the current stack size",
+      "rbitcoin_error": "stack empty"
+    },
+    {
+      "case": "checkshrincs/under_add: OP_CHECKSHRINCSADD with two stack items",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Operation not valid with the current stack size",
+      "rbitcoin_error": "stack empty"
+    },
+    {
+      "case": "checkshrincs/add_num: OP_CHECKSHRINCSADD, empty signature, a 4-byte number",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/add_num: OP_CHECKSHRINCSADD with a 5-byte number",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Script number overflowed or is non-minimally encoded",
+      "rbitcoin_error": "scriptnum overflow"
+    },
+    {
+      "case": "checkshrincs/push4: a 6000-byte push by OP_PUSHDATA4",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    },
+    {
+      "case": "checkshrincs/wsh: OP_CHECKSHRINCS executed: a bad opcode",
+      "expected": "reject",
+      "core": "reject",
+      "rbitcoin": "reject",
+      "core_error": "Opcode missing or not understood",
+      "rbitcoin_error": "unknown opcode 0xd2"
+    },
+    {
+      "case": "checkshrincs/wsh: OP_CHECKSHRINCS in an unexecuted branch: skipped",
+      "expected": "accept",
+      "core": "accept",
+      "rbitcoin": "accept"
+    }
+  ]
+}
