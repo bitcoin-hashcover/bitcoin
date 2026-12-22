@@ -24,13 +24,13 @@ namespace {
 
 /** Flags whose presence changes these spends. The others are always as the entry lists them. */
 constexpr script_verify_flags VARIED{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT |
-                                     SCRIPT_VERIFY_P2MR};
+                                     SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2};
 
 /** Every combination of the VARIED flags that a chain can have. */
 std::vector<script_verify_flags> VariedCombinations()
 {
     const script_verify_flags bits[]{SCRIPT_VERIFY_P2SH, SCRIPT_VERIFY_WITNESS, SCRIPT_VERIFY_TAPROOT,
-                                     SCRIPT_VERIFY_P2MR};
+                                     SCRIPT_VERIFY_P2MR, SCRIPT_VERIFY_TAPSCRIPT_C2};
     std::vector<script_verify_flags> ret;
     for (unsigned i = 0; i < (1u << std::size(bits)); ++i) {
         script_verify_flags f{SCRIPT_VERIFY_NONE};
@@ -40,6 +40,7 @@ std::vector<script_verify_flags> VariedCombinations()
         if ((f & SCRIPT_VERIFY_WITNESS) && !(f & SCRIPT_VERIFY_P2SH)) continue;
         if ((f & SCRIPT_VERIFY_TAPROOT) && !(f & SCRIPT_VERIFY_WITNESS)) continue;
         if ((f & SCRIPT_VERIFY_P2MR) && !(f & SCRIPT_VERIFY_WITNESS)) continue;
+        if ((f & SCRIPT_VERIFY_TAPSCRIPT_C2) && !(f & SCRIPT_VERIFY_TAPROOT)) continue;
         ret.push_back(f);
     }
     return ret;
@@ -97,15 +98,15 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
         const bool own{Verify(spend, mtx, prevouts, idx, test_flags, cache, err)};
         BOOST_CHECK_MESSAGE(own == success, comment);
         if (!success) {
-            BOOST_CHECK_MESSAGE(ScriptErrorString(err).find(test["error"].get_str()) != std::string::npos,
+            BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
                                 comment + ": " + ScriptErrorString(err));
             // "requires" names every deployment whose rules make the spend fail: without the
             // others it fails the same way, so an implementation of only those can check it.
             script_verify_flags required{SCRIPT_VERIFY_NONE};
             for (const UniValue& name : test["requires"].getValues()) required |= ParseScriptFlags(name.get_str());
-            const script_verify_flags deployments{SCRIPT_VERIFY_P2MR};
+            const script_verify_flags deployments{SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2};
             BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, test_flags & ~(deployments & ~required), cache, err), comment + " (only required deployments)");
-            BOOST_CHECK_MESSAGE(ScriptErrorString(err).find(test["error"].get_str()) != std::string::npos,
+            BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
                                 comment + " (only required deployments): " + ScriptErrorString(err));
         }
         for (const script_verify_flags varied : combinations) {
