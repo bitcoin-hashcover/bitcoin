@@ -77,6 +77,11 @@ inline constexpr uint8_t SHRINCS_STATELESS_INDICATOR{255};
 inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATEFUL{160};
 inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATELESS{750};
 
+// The largest stack element and push in a leaf of version 0xc2 (bip-tapscript-c2),
+// instead of MAX_SCRIPT_ELEMENT_SIZE: room for the largest SHRINCS
+// signature and its hash type.
+inline constexpr unsigned int MAX_TAPSCRIPT_C2_ELEMENT_SIZE{6000};
+
 // How much weight budget is added to the witness size (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_OFFSET{50};
 

@@ -218,6 +218,9 @@ enum class SigVersion
 /** Whether sigversion is that of a script leaf that runs under the rules of BIP 342. */
 constexpr bool IsTapscript(SigVersion sigversion) { return sigversion == SigVersion::TAPSCRIPT || sigversion == SigVersion::TAPSCRIPT_C2; }
 
+/** The largest stack element and push a script may have. */
+constexpr unsigned int MaxScriptElementSize(SigVersion sigversion) { return sigversion == SigVersion::TAPSCRIPT_C2 ? MAX_TAPSCRIPT_C2_ELEMENT_SIZE : MAX_SCRIPT_ELEMENT_SIZE; }
+
 struct ScriptExecutionData
 {
     //! Whether m_tapleaf_hash is initialized.
