@@ -4,14 +4,20 @@
 
 #include <crypto/shrincs.h>
 
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
+#include <script/sigcache.h>
 #include <test/data/shrincs_vectors.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
+#include <uint256.h>
 #include <univalue.h>
 #include <util/strencodings.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <algorithm>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -123,6 +129,63 @@ BOOST_AUTO_TEST_CASE(malformed_input)
     }
     // A context that is too long is rejected.
     BOOST_CHECK(!shrincs::Verify(msg, std::vector<unsigned char>(548), std::vector<unsigned char>(256), pubkey));
+}
+
+BOOST_AUTO_TEST_CASE(shrincs_signature_cache)
+{
+    // A stateful signature at leaf 0 of a key with 24 stateful leaves, over msg, with the tapscript
+    // context "bitcoin/tapscript", made by the reference (test_framework/crypto/shrincs.py).
+    const std::vector<unsigned char> pubkey{ParseHex(
+        "edad6f3e3c3bbb8636a2eddb4a64052771e41b14fa0ee9e15c148ecd8d73281e1b49701ecc6dda7c11f3fefb6b71baaa")};
+    const std::vector<unsigned char> msg{ParseHex(
+        "ffb741088498acf841d54f9f4d8a83fe76c24151cd5295529bd643a6ecddd3f5")};
+    const std::vector<unsigned char> sig{ParseHex(
+        "febe7d3d6019c948afeb8383c72af5ee3401000055756b0fa1cbbdc5b518d67543fda847e0f61e760fdadd127cfcf9ee"
+        "6a4b8cc02b2069b41cdc39a2add86c88cc1ee1e397c0c4c9d80da4a90ed82d41d0e242ea3c4ca674b4d884a6c12b55d0"
+        "321ccacc3d264445cd284a33c478fb7545b3a6fa268d69352dfa8b0fd03e6326ab0f13f4ceca8aa17764966a026d8d8d"
+        "0a1fd91e82fcdccae1e49d45b7d522df1ecff9bee732ebd85ffadfbafb0694a9208317f7c6f3049abdf2dd45b671e542"
+        "386d528795caeb84a0e32b921f2b45359d8afe531b53a58bf443f2dcf17033ac583b6fbb4c3b80c7e9c0abb2e0224454"
+        "1c69ca20e0918002607961fd52c64f900d98ac7e13a3b15a5fed8337e07a5f76cc1189825a029c102e0ffe494dc2ac22"
+        "166340f8583de2e6bfe6c64c27a5b5aeaca1da0d8ce0cd9008f1718eb58bfab78137044ed3027223458e4617b7116a35"
+        "0ed2b5410ddfbc0fd1271cd23e9b0dbeeb3dc3c11f24eb2a3e5ccbfcd4a10e4bcc5fcef26973122f8300c0c70bb84c98"
+        "7f8d2f567a7e4477f0e9820043af872a77e0f717013c0692f89ef44b3bd863e36d6013766160535ab8647fa7b1c41221"
+        "6b15b7edf861b2177fc6252cb47b881f74ca42c65971606b360b4ec013eca488f9fef5a57d21ac3b4e68623a08b3d135"
+        "7f35af00848887607ba1c7729a0691ccf174e570df94aef0b80991fea10278e7d36873de441c076913235dfd228fb933"
+        "fb231a75b200d38d68c80e842b8699e3bcfcd47e")};
+    uint256 sighash;
+    std::copy(msg.begin(), msg.end(), sighash.begin());
+    const CTransaction tx{CMutableTransaction{}};
+    PrecomputedTransactionData txdata;
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const auto entry{[&](const uint256& hash, std::span<const unsigned char> s, std::span<const unsigned char> key) {
+        uint256 e;
+        cache.ComputeEntryShrincs(e, hash, s, key);
+        return e;
+    }};
+    const CachingTransactionSignatureChecker storing{&tx, 0, 0, /*storeIn=*/true, cache, txdata};
+    const CachingTransactionSignatureChecker reading{&tx, 0, 0, /*storeIn=*/false, cache, txdata};
+
+    // A failed verification is not stored.
+    auto bad_sig{sig};
+    bad_sig[100] ^= 1;
+    BOOST_CHECK(!storing.VerifyShrincsSignature(bad_sig, pubkey, sighash));
+    BOOST_CHECK(!cache.Get(entry(sighash, bad_sig, pubkey), /*erase=*/false));
+    // A valid one is stored under its message, key and signature.
+    BOOST_CHECK(!cache.Get(entry(sighash, sig, pubkey), /*erase=*/false));
+    BOOST_CHECK(storing.VerifyShrincsSignature(sig, pubkey, sighash));
+    BOOST_CHECK(cache.Get(entry(sighash, sig, pubkey), /*erase=*/false));
+    // Another message, key or signature misses.
+    uint256 other_hash{sighash};
+    other_hash.begin()[0] ^= 1;
+    auto other_key{pubkey};
+    other_key[0] ^= 1;
+    BOOST_CHECK(!cache.Get(entry(other_hash, sig, pubkey), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, sig, other_key), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, bad_sig, pubkey), /*erase=*/false));
+    // A hit is accepted without verification: an entry set for the invalid signature passes it.
+    BOOST_CHECK(!reading.VerifyShrincsSignature(bad_sig, pubkey, sighash));
+    cache.Set(entry(sighash, bad_sig, pubkey));
+    BOOST_CHECK(reading.VerifyShrincsSignature(bad_sig, pubkey, sighash));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

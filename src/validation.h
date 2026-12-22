@@ -1439,6 +1439,8 @@ inline constexpr script_verify_flags CONSENSUS_SCRIPT_VERIFY_FLAGS{
     | SCRIPT_VERIFY_CHECKLOCKTIMEVERIFY
     | SCRIPT_VERIFY_CHECKSEQUENCEVERIFY
     | SCRIPT_VERIFY_NULLDUMMY
+    | SCRIPT_VERIFY_P2MR
+    | SCRIPT_VERIFY_TAPSCRIPT_C2
 };
 
 // Returns the script flags which should be checked for a given block

@@ -11,6 +11,7 @@
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
+#include <crypto/shrincs.h>
 #include <policy/feerate.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -262,6 +263,8 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
     return state;
 }
 
+static_assert(MAX_STANDARD_TAPSCRIPT_C2_STACK_ITEM_SIZE == shrincs::SIGNATURE_SIZE_MAX + 1);
+
 bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 {
     if (tx.IsCoinBase())
@@ -318,11 +321,16 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             }
         }
 
-        // Check policy limits for Taproot spends:
-        // - MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE limit for stack item size
+        // Check policy limits for Taproot and P2MR spends:
+        // - MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE limit for stack item size in leaf version 0xc0,
+        //   and MAX_STANDARD_TAPSCRIPT_C2_STACK_ITEM_SIZE in leaf version 0xc2
         // - No annexes
-        if (witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh) {
-            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341)
+        // A P2MR spend is a Taproot script path spend without a key path (see BIP 360), so the same limits apply.
+        const bool taproot{witnessversion == 1 && witnessprogram.size() == WITNESS_V1_TAPROOT_SIZE && !p2sh};
+        const bool p2mr{witnessversion == 2 && witnessprogram.size() == WITNESS_V2_P2MR_SIZE && !p2sh};
+        if (taproot || p2mr) {
+            // Taproot spend (non-P2SH-wrapped, version 1, witness program size 32; see BIP 341),
+            // or P2MR spend (non-P2SH-wrapped, version 2, witness program size 32; see BIP 360)
             const auto& stack = tx.vin[i].scriptWitness;
             // The last element (the stack is not empty), which is looked up only once.
             const auto last = stack.back();
@@ -334,16 +342,19 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
                 // Script path spend (2 or more stack elements after removing optional annex)
                 const auto control_block = last; // There is no annex, so this is the last element.
                 if (control_block.empty()) return false; // Empty control block is invalid
-                if ((control_block[0] & TAPROOT_LEAF_MASK) == TAPROOT_LEAF_TAPSCRIPT) {
-                    // Leaf version 0xc0 (aka Tapscript, see BIP 342)
+                // Leaf versions 0xc0 (aka Tapscript, see BIP 342) and 0xc2 (bip-tapscript-c2). The script
+                // checks refuse any other as non-standard, and 0xc2 too until its deployment is active.
+                const uint8_t leaf_version = control_block[0] & TAPROOT_LEAF_MASK;
+                if (leaf_version == TAPROOT_LEAF_TAPSCRIPT || leaf_version == TAPROOT_LEAF_TAPSCRIPT_C2) {
+                    const size_t limit{leaf_version == TAPROOT_LEAF_TAPSCRIPT ? MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE : MAX_STANDARD_TAPSCRIPT_C2_STACK_ITEM_SIZE};
                     // Ignore the script and control block.
                     for (const auto item : stack | std::views::take(stack.size() - 2)) {
-                        if (item.size() > MAX_STANDARD_TAPSCRIPT_STACK_ITEM_SIZE) return false;
+                        if (item.size() > limit) return false;
                     }
                 }
             } else if (stack.size() == 1) {
-                // Key path spend (1 stack element after removing optional annex)
-                // (no policy rules apply)
+                // Taproot key path spend (1 stack element after removing optional annex)
+                // (no policy rules apply; for P2MR it is invalid by consensus rules)
             } else {
                 // 0 stack elements; this is already invalid by consensus rules
                 return false;

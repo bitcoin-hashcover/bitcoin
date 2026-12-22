@@ -59,6 +59,7 @@ add_executable(test_bitcoin
   interfaces_tests.cpp
   key_io_tests.cpp
   key_tests.cpp
+  large_stack_item_tests.cpp
   logging_tests.cpp
   mempool_tests.cpp
   mempool_fee_estimator_tests.cpp
@@ -104,6 +105,7 @@ add_executable(test_bitcoin
   serfloat_tests.cpp
   serialize_tests.cpp
   settings_tests.cpp
+  pq_script_assets_tests.cpp
   shrincs_tests.cpp
   sighash_tests.cpp
   sigopcount_tests.cpp
@@ -114,6 +116,7 @@ add_executable(test_bitcoin
   sync_tests.cpp
   system_ram_tests.cpp
   system_tests.cpp
+  tapscript_c2_tests.cpp
   testnet4_miner_tests.cpp
   threadpool_tests.cpp
   timeoffsets_tests.cpp
@@ -157,6 +160,7 @@ target_json_data_sources(test_bitcoin
   data/key_io_valid.json
   data/p521_schnorr_vectors.json
   data/script_tests.json
+  data/pq_script_assets.json
   data/shrincs_vectors.json
   data/sighash.json
   data/siphash.json
