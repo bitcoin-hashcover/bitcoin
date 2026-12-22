@@ -11,6 +11,7 @@
 #include <crypto/shrincs.h>
 #include <prevector.h>
 #include <pubkey.h>
+#include <script/p521.h>
 #include <script/script.h>
 #include <serialize.h>
 #include <span.h>
@@ -374,8 +375,9 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
      *    the script execution fails when using empty signature with invalid public key;
      *    the script execution fails when using non-empty invalid signature.
      */
-    // SHRINCS (48-byte) keys: only in leaves of version 0xc2 (bip-tapscript-c2).
+    // SHRINCS (48-byte) and P-521 (66-byte) keys: only in leaves of version 0xc2 (bip-tapscript-c2).
     const bool shrincs_key{sigversion == SigVersion::TAPSCRIPT_C2 && pubkey.size() == shrincs::PUBKEY_SIZE};
+    const bool p521_key{sigversion == SigVersion::TAPSCRIPT_C2 && pubkey.size() == P521_PUBKEY_SIZE};
     success = !sig.empty();
     if (success) {
         // Implement the sigops/witnesssize ratio test.
@@ -384,6 +386,8 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
         if (shrincs_key) {
             // Charged by the kind of signature the indicator byte names. The byte is read, not checked.
             weight = sig[0] == SHRINCS_STATELESS_INDICATOR ? VALIDATION_WEIGHT_SHRINCS_STATELESS : VALIDATION_WEIGHT_SHRINCS_STATEFUL;
+        } else if (p521_key) {
+            weight = VALIDATION_WEIGHT_P521;
         }
         assert(execdata.m_validation_weight_left_init);
         execdata.m_validation_weight_left -= weight;
@@ -399,6 +403,10 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
         }
     } else if (shrincs_key) {
         if (success && !checker.CheckShrincsSignature(sig, pubkey, sigversion, execdata, serror)) {
+            return false; // serror is set
+        }
+    } else if (p521_key) {
+        if (success && !checker.CheckP521Signature(sig, pubkey, sigversion, execdata, serror)) {
             return false; // serror is set
         }
     } else {
@@ -1603,7 +1611,8 @@ bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, cons
     case SigVersion::TAPSCRIPT:
     case SigVersion::TAPSCRIPT_C2:
         ext_flag = 1;
-        // key_version is 0 for 32-byte keys, and 0x03 for SHRINCS keys (bip-tapscript-c2).
+        // key_version is 0 for 32-byte keys, and in leaf version 0xc2 (bip-tapscript-c2)
+        // 0x03 for SHRINCS keys and 0x04 for P-521 keys.
         break;
     default:
         assert(false);
@@ -1806,6 +1815,12 @@ bool GenericTransactionSignatureChecker<T>::VerifySchnorrSignature(std::span<con
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::VerifyP521Signature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const uint256& sighash) const
+{
+    return P521Verify(sig, pubkey, sighash);
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::VerifyShrincsSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const uint256& sighash) const
 {
     static constexpr unsigned char CONTEXT[]{'b', 'i', 't', 'c', 'o', 'i', 'n', '/', 't', 'a', 'p', 's', 'c', 'r', 'i', 'p', 't'};
@@ -1862,6 +1877,28 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
         return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
     }
     if (!VerifySchnorrSignature(sig, pubkey, sighash)) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG);
+    return true;
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckP521Signature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const
+{
+    assert(sigversion == SigVersion::TAPSCRIPT_C2);
+    // The caller enforces the key size and, as for Schnorr, skips empty signatures.
+    assert(pubkey.size() == P521_PUBKEY_SIZE);
+    if (sig.size() != P521_SIGNATURE_SIZE && sig.size() != P521_SIGNATURE_SIZE + 1) return set_error(serror, SCRIPT_ERR_P521_SIG_SIZE);
+
+    uint8_t hashtype = SIGHASH_DEFAULT;
+    if (sig.size() == P521_SIGNATURE_SIZE + 1) {
+        hashtype = SpanPopBack(sig);
+        if (hashtype == SIGHASH_DEFAULT) return set_error(serror, SCRIPT_ERR_P521_SIG_HASHTYPE);
+    }
+    uint256 sighash;
+    if (!this->txdata) return HandleMissingData(m_mdb);
+    if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, hashtype, sigversion, *this->txdata, m_mdb, /*key_version=*/0x04)) {
+        return set_error(serror, SCRIPT_ERR_P521_SIG_HASHTYPE);
+    }
+    if (!VerifyP521Signature(sig, pubkey, sighash)) return set_error(serror, SCRIPT_ERR_P521_SIG);
     return true;
 }
 

@@ -15,6 +15,7 @@ Spends go in blocks: relay policy does not concern this test.
 
 import hashlib
 
+from test_framework import p521
 from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
@@ -42,8 +43,10 @@ from test_framework.script import (
     LEAF_VERSION_TAPSCRIPT_C2,
     OP_1,
     OP_2,
+    OP_2DUP,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
+    OP_CHECKSIGVERIFY,
     OP_DROP,
     OP_FALSE,
     OP_NUMEQUAL,
@@ -59,9 +62,11 @@ AMOUNT = 100_000
 FEE = 10_000
 
 ERR_SIG = "Invalid Schnorr signature"
+ERR_P521_SIG = "Invalid P-521 signature"
 ERR_MISMATCH = "Witness program hash mismatch"
 ERR_CONTROL_SIZE = "Invalid Taproot control block size"
 ERR_CONTROL_BIT = "The lowest bit of the first byte of a P2MR control block must be set"
+ERR_WEIGHT = "Too much signature validation relative to witness weight"
 ERR_SHRINCS_SIG = "Invalid SHRINCS signature"
 ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty top stack element"
 ERR_PUSH_SIZE = "Push value size limit exceeded"
@@ -72,6 +77,7 @@ ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
 # The deployments, besides P2MR, whose rules a leaf's spends use.
 REQUIRES = {
     "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
+    "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
 }
 
 
@@ -216,6 +222,7 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"\x01" * 64, b""], ERR_SIG, "invalid signature")
 
         self.shrincs_keys()
+        self.p521_keys(sk, pk)
 
         self.log.info("Tapscript's consensus limits apply unchanged, as in a Taproot script path")
         utxos = self.fund(tree, 4)
@@ -316,6 +323,50 @@ class P2MRTest(BitcoinTestFramework):
                                                   [bytes(tree.leaves["shrincs"][1]), tree.control("shrincs")])
         res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
         assert res["allowed"], res
+
+    def p521_keys(self, sk, pk):
+        """P-521 keys (bip-tapscript-c2) in P2MR leaves, as in Taproot script paths."""
+        p521_sk = (7).to_bytes(p521.SIZE, "big")
+        p521_pk = p521.pubkey_gen(p521_sk)
+
+        def p521_sig(tree, name):
+            return lambda tx, sp: [p521.sign(self.sighash(tx, sp, tree, name, key_version=0x04), p521_sk, bytes(32))]
+
+        self.log.info("P-521 keys run in P2MR leaves")
+        tree = Tree([("p521", CScript([p521_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
+                     ("reuse", CScript([p521_pk] + [OP_2DUP, OP_CHECKSIGVERIFY] * 3 + [OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2)])
+        utxos = self.fund(tree, 4)
+        self.attempt(utxos, tree, "p521", p521_sig(tree, "p521"), None, "P-521 key, valid signature")
+        self.attempt(utxos, tree, "p521", lambda tx, sp: [b"\x01" * 132], ERR_P521_SIG, "P-521 key, invalid signature")
+        self.attempt(utxos, tree, "reuse", p521_sig(tree, "reuse"), ERR_WEIGHT, "four P-521 checks exhaust the budget")
+        self.log.info("Relay: a P-521 signature in a P2MR leaf")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = p521_sig(tree, "p521")(tx, spent) + [bytes(tree.leaves["p521"][1]), tree.control("p521")]
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert res["allowed"], res
+
+        nofn = [p521_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]
+        single = Tree([("p521leaf", CScript(nofn), LEAF_VERSION_TAPSCRIPT_C2)])
+        utxos = self.fund(single, 1)
+
+        def both(tx, sp):
+            msg_secp = self.sighash(tx, sp, single, "p521leaf")
+            msg_p521 = self.sighash(tx, sp, single, "p521leaf", key_version=0x04)
+            return [sign_schnorr(sk, msg_secp, bytes(32)), p521.sign(msg_p521, p521_sk, bytes(32))]
+        self.attempt(utxos, single, "p521leaf", both, None, "2-of-2 of P-521 and secp256k1 keys in a single leaf")
+
+        # P2MR has the smallest control block, so the least budget: an n-of-n of
+        # P-521 keys still fits at weight 201.
+        p521_sk2 = (8).to_bytes(p521.SIZE, "big")
+        p521_pk2 = p521.pubkey_gen(p521_sk2)
+        twokeys = Tree([("p521nofn", CScript([p521_pk, OP_CHECKSIG, p521_pk2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)])
+        utxos = self.fund(twokeys, 1)
+
+        def two(tx, sp):
+            msg = self.sighash(tx, sp, twokeys, "p521nofn", key_version=0x04)
+            return [p521.sign(msg, p521_sk2, bytes(32)), p521.sign(msg, p521_sk, bytes(32))]
+        self.attempt(utxos, twokeys, "p521nofn", two, None, "2-of-2 of P-521 keys in a single leaf fits the budget")
 
 
 if __name__ == '__main__':

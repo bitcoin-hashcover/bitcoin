@@ -66,6 +66,11 @@ inline constexpr unsigned int ANNEX_TAG = 0x50;
 // Validation weight per passing signature (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_PER_SIGOP_PASSED{50};
 
+// Validation weight per check of a non-empty signature against a P-521 (66-byte)
+// key in a leaf of version 0xc2 (bip-tapscript-c2). It equals the witness bytes
+// one more key adds to an n-of-n script, so such scripts never run out.
+inline constexpr int64_t VALIDATION_WEIGHT_P521{201};
+
 // Validation weight per check of a non-empty signature against a SHRINCS key in a
 // leaf of version 0xc2 (bip-tapscript-c2), by its first (indicator) byte: a stateless
 // signature (SHRINCS_STATELESS_INDICATOR) or anything else, a stateful one. Set
