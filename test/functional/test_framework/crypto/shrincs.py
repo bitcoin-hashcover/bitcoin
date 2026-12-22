@@ -3,11 +3,13 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 #
-# This is the reference implementation of SHRINCS, copied unchanged below this
-# header from impl/shrincs.py of https://github.com/SHRINCS/shrincs-bip at commit
+# This is the reference implementation of SHRINCS, copied below this header from
+# impl/shrincs.py of https://github.com/SHRINCS/shrincs-bip at commit
 # f6ec72bce4835a4b881a759c464c34c1aeb6d7a8, where it is licensed under CC0-1.0 OR MIT,
-# except that every int.to_bytes and int.from_bytes call names its byte order ("big", the
-# default since Python 3.11), so that it runs on the Python versions Bitcoin Core supports.
+# except that the leaf index of a stateful signature has at most 32 bits, as in BIP 363
+# (bitcoin/bips#2407 at commit 19e39029f73ff8a1b096ec67798d8d9675955406), and that every
+# int.to_bytes and int.from_bytes call names its byte order ("big", the default since
+# Python 3.11), so that it runs on the Python versions Bitcoin Core supports.
 # Its type annotations (Bytes[n], Array[...]) are documentation, not checked by mypy.
 # mypy: ignore-errors
 #
@@ -96,8 +98,8 @@ SPHX_XMSS_HEIGHT   = 9
 SPHX_FORS_HEIGHT   = 13
 SPHX_FORS_COUNT    = 10
 FXMSS_HEIGHT       = 255
-BXMSS_MAX_DEPTH    = 64
-FXMSS_INDEX_BITS   = 64
+BXMSS_MAX_DEPTH    = 32
+FXMSS_INDEX_BITS   = 32
 
 assert BXMSS_MAX_DEPTH <= FXMSS_INDEX_BITS
 
@@ -123,7 +125,7 @@ HYPERTREE_SIGNATURE_SIZE      = SPHX_LAYER_COUNT * SPHX_XMSS_SIGNATURE_SIZE
 FXMSS_SIGNATURE_SIZE_MIN      = 2 + WOTS_C_CHAINS_SIZE + 16
 FXMSS_SIGNATURE_SIZE_MAX      = 2 + WOTS_C_CHAINS_SIZE + 16 * FXMSS_HEIGHT
 SHRINCS_SF_SIGNATURE_SIZE_MIN = 1 + 16 + 1 + FXMSS_SIGNATURE_SIZE_MIN
-SHRINCS_SF_SIGNATURE_SIZE_MAX = 1 + 16 + 8 + FXMSS_SIGNATURE_SIZE_MAX
+SHRINCS_SF_SIGNATURE_SIZE_MAX = 1 + 16 + ceildiv(FXMSS_INDEX_BITS, 8) + FXMSS_SIGNATURE_SIZE_MAX
 FORS_DIGEST_SIZE              = ceildiv(SPHX_FORS_COUNT * SPHX_FORS_HEIGHT, 8)
 FORS_SIGNATURE_SIZE           = 16 * SPHX_FORS_COUNT * (SPHX_FORS_HEIGHT + 1)
 SPHX_TREE_INDEX_BITS          = SPHX_XMSS_HEIGHT * (SPHX_LAYER_COUNT - 1)

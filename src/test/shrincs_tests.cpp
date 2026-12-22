@@ -19,7 +19,7 @@ BOOST_FIXTURE_TEST_SUITE(shrincs_tests, BasicTestingSetup)
 
 // The vectors come from the reference implementation of the specification,
 // test/functional/test_framework/crypto/shrincs.py. They cover both shapes of
-// the stateful tree, leaf depths on both sides of the 64-bit leaf index, the
+// the stateful tree, leaf depths on both sides of the 32-bit limit of the leaf index, the
 // stateless fallback, and messages and contexts of several sizes.
 BOOST_AUTO_TEST_CASE(reference_vectors)
 {
@@ -76,13 +76,30 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     BOOST_CHECK_GE(stateless, 2U);
 }
 
-// Sizes from the reference implementation (shrincs-bip 5a6878a), on both sides of
-// each change in the width of the leaf index (8, 16, 64 bits) and at the ends.
+// A leaf deeper than 32 has a four-byte index. Earlier drafts of BIP 363 used up to eight bytes, and
+// a signature with such an index, whose hashes are the same, has the wrong length.
+BOOST_AUTO_TEST_CASE(leaf_index_of_four_bytes)
+{
+    const UniValue vectors{read_json(json_tests::shrincs_vectors)};
+    int deep{0};
+    for (const UniValue& vec : vectors.getValues()) {
+        const auto sig{ParseHex(vec["sig"].get_str())};
+        if (!vec["valid"].get_bool() || 255 - sig[0] < 40 || sig[0] == 255) continue;
+        ++deep;
+        auto wide{sig};
+        wide.insert(wide.begin() + 17, 4, 0);
+        BOOST_CHECK(!shrincs::Verify(ParseHex(vec["msg"].get_str()), wide, ParseHex(vec["ctx"].get_str()), ParseHex(vec["pubkey"].get_str())));
+    }
+    BOOST_CHECK_GE(deep, 5);
+}
+
+// Sizes from BIP 363, on both sides of each change in the width of the leaf index (8, 16, 24
+// and 32 bits, its maximum) and at the ends.
 BOOST_AUTO_TEST_CASE(signature_size)
 {
     const std::pair<uint8_t, size_t> sizes[]{
-        {255, 5777}, {254, 548}, {247, 660}, {246, 677}, {239, 789}, {238, 806},
-        {191, 1563}, {190, 1579}, {1, 4603}, {0, 4619}};
+        {255, 5777}, {254, 548}, {247, 660}, {246, 677}, {239, 789}, {238, 806}, {231, 918}, {230, 935},
+        {223, 1047}, {222, 1063}, {191, 1559}, {190, 1575}, {1, 4599}, {0, 4615}};
     for (const auto& [indicator, size] : sizes) BOOST_CHECK_EQUAL(shrincs::SignatureSize(indicator), size);
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     for (const UniValue& vec : vectors.getValues()) {
