@@ -78,6 +78,7 @@ add_executable(test_bitcoin
   node_init_tests.cpp
   node_warnings_tests.cpp
   orphanage_tests.cpp
+  p521_tests.cpp
   pcp_tests.cpp
   peerman_tests.cpp
   pmt_tests.cpp
@@ -156,6 +157,7 @@ target_json_data_sources(test_bitcoin
   data/blockfilters.json
   data/key_io_invalid.json
   data/key_io_valid.json
+  data/p521_schnorr_vectors.json
   data/script_tests.json
   data/pq_script_assets.json
   data/shrincs_vectors.json
@@ -181,6 +183,9 @@ target_link_libraries(test_bitcoin
   Boost::headers
   $<TARGET_NAME_IF_EXISTS:USDT::headers>
 )
+# p521_tests calls libsecp521r1 directly; bitcoin_consensus already carries its objects.
+target_include_directories(test_bitcoin PRIVATE $<TARGET_PROPERTY:bitcoin_p521,INTERFACE_INCLUDE_DIRECTORIES>)
+target_compile_definitions(test_bitcoin PRIVATE $<TARGET_PROPERTY:bitcoin_p521,INTERFACE_COMPILE_DEFINITIONS>)
 
 function(add_boost_test source_file)
   if(NOT EXISTS ${source_file})
