@@ -14,10 +14,8 @@
  *
  * SHRINCS is a hash-based signature scheme with a compact stateful signing
  * path (FXMSS over WOTS+C) and a stateless fallback (an SLH-DSA variant),
- * both committed to by one 48-byte public key. This implements the draft at
- * https://github.com/SHRINCS/shrincs-bip, commit f6ec72bce4835a4b881a759c464c34c1aeb6d7a8.
- * The SHRINCS BIP as submitted (bitcoin/bips#2407, version 0.2.0, commit
- * 7bfbd444c4dd8b3899413509b4c0fec5a5c3a1de) keeps the same shrincs_verify.
+ * both committed to by one 48-byte public key. This implements BIP 363
+ * (bitcoin/bips#2407) as of commit 19e39029f73ff8a1b096ec67798d8d9675955406.
  *
  * Only verification is implemented: nothing here handles secret data.
  */
@@ -27,7 +25,7 @@ namespace shrincs {
 inline constexpr size_t PUBKEY_SIZE{48};
 /** Smallest and largest stateful signature. */
 inline constexpr size_t STATEFUL_SIGNATURE_SIZE_MIN{548};
-inline constexpr size_t STATEFUL_SIGNATURE_SIZE_MAX{4619};
+inline constexpr size_t STATEFUL_SIGNATURE_SIZE_MAX{4615};
 /** Size of every stateless signature. */
 inline constexpr size_t STATELESS_SIGNATURE_SIZE{5777};
 /** Largest signature of either kind. */
