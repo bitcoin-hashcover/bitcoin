@@ -8,6 +8,7 @@
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
+#include <crypto/shrincs.h>
 #include <prevector.h>
 #include <pubkey.h>
 #include <script/script.h>
@@ -364,12 +365,19 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
      *    the script execution fails when using empty signature with invalid public key;
      *    the script execution fails when using non-empty invalid signature.
      */
+    // SHRINCS (48-byte) keys: only in leaves of version 0xc2 (bip-tapscript-c2).
+    const bool shrincs_key{sigversion == SigVersion::TAPSCRIPT_C2 && pubkey.size() == shrincs::PUBKEY_SIZE};
     success = !sig.empty();
     if (success) {
         // Implement the sigops/witnesssize ratio test.
         // Passing with an upgradable public key version is also counted.
+        int64_t weight{VALIDATION_WEIGHT_PER_SIGOP_PASSED};
+        if (shrincs_key) {
+            // Charged by the kind of signature the indicator byte names. The byte is read, not checked.
+            weight = sig[0] == SHRINCS_STATELESS_INDICATOR ? VALIDATION_WEIGHT_SHRINCS_STATELESS : VALIDATION_WEIGHT_SHRINCS_STATEFUL;
+        }
         assert(execdata.m_validation_weight_left_init);
-        execdata.m_validation_weight_left -= VALIDATION_WEIGHT_PER_SIGOP_PASSED;
+        execdata.m_validation_weight_left -= weight;
         if (execdata.m_validation_weight_left < 0) {
             return set_error(serror, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
         }
@@ -378,6 +386,10 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
         return set_error(serror, SCRIPT_ERR_TAPSCRIPT_EMPTY_PUBKEY);
     } else if (pubkey.size() == 32) {
         if (success && !checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror)) {
+            return false; // serror is set
+        }
+    } else if (shrincs_key) {
+        if (success && !checker.CheckShrincsSignature(sig, pubkey, sigversion, execdata, serror)) {
             return false; // serror is set
         }
     } else {
@@ -1490,22 +1502,18 @@ static bool HandleMissingData(MissingDataBehavior mdb)
 }
 
 template<typename T>
-bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb)
+bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb, uint8_t key_version)
 {
-    uint8_t ext_flag, key_version;
+    uint8_t ext_flag;
     switch (sigversion) {
     case SigVersion::TAPROOT:
         ext_flag = 0;
-        // key_version is not used and left uninitialized.
+        // key_version is not used.
         break;
     case SigVersion::TAPSCRIPT:
     case SigVersion::TAPSCRIPT_C2:
         ext_flag = 1;
-        // key_version must be 0 for now, representing the current version of
-        // 32-byte public keys in the tapscript signature opcode execution.
-        // An upgradable public key version (with a size not 32-byte) may
-        // request a different key_version with a new sigversion.
-        key_version = 0;
+        // key_version is 0 for 32-byte keys, and 0x03 for SHRINCS keys (bip-tapscript-c2).
         break;
     default:
         assert(false);
@@ -1581,8 +1589,8 @@ bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, cons
 }
 
 // explicit instantiation
-template bool SignatureHashSchnorr<CTransaction>(uint256&, ScriptExecutionData&, const CTransaction&, uint32_t, uint8_t, SigVersion, const PrecomputedTransactionData&, MissingDataBehavior);
-template bool SignatureHashSchnorr<CMutableTransaction>(uint256&, ScriptExecutionData&, const CMutableTransaction&, uint32_t, uint8_t, SigVersion, const PrecomputedTransactionData&, MissingDataBehavior);
+template bool SignatureHashSchnorr<CTransaction>(uint256&, ScriptExecutionData&, const CTransaction&, uint32_t, uint8_t, SigVersion, const PrecomputedTransactionData&, MissingDataBehavior, uint8_t);
+template bool SignatureHashSchnorr<CMutableTransaction>(uint256&, ScriptExecutionData&, const CMutableTransaction&, uint32_t, uint8_t, SigVersion, const PrecomputedTransactionData&, MissingDataBehavior, uint8_t);
 
 int SigHashCache::CacheIndex(int32_t hash_type) const noexcept
 {
@@ -1708,6 +1716,13 @@ bool GenericTransactionSignatureChecker<T>::VerifySchnorrSignature(std::span<con
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::VerifyShrincsSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const uint256& sighash) const
+{
+    static constexpr unsigned char CONTEXT[]{'b', 'i', 't', 'c', 'o', 'i', 'n', '/', 't', 'a', 'p', 's', 'c', 'r', 'i', 'p', 't'};
+    return shrincs::Verify(sighash, sig, CONTEXT, pubkey);
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::CheckECDSASignature(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const
 {
     CPubKey pubkey(vchPubKey);
@@ -1757,6 +1772,31 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
         return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
     }
     if (!VerifySchnorrSignature(sig, pubkey, sighash)) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG);
+    return true;
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckShrincsSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const
+{
+    assert(sigversion == SigVersion::TAPSCRIPT_C2);
+    // The caller enforces the key size, and skips empty signatures.
+    assert(pubkey.size() == shrincs::PUBKEY_SIZE);
+    assert(!sig.empty());
+    // The indicator byte fixes the signature length, so one more byte is the hash type.
+    const size_t len{shrincs::SignatureSize(sig[0])};
+    if (sig.size() != len && sig.size() != len + 1) return set_error(serror, SCRIPT_ERR_SHRINCS_SIG_SIZE);
+
+    uint8_t hashtype = SIGHASH_DEFAULT;
+    if (sig.size() == len + 1) {
+        hashtype = SpanPopBack(sig);
+        if (hashtype == SIGHASH_DEFAULT) return set_error(serror, SCRIPT_ERR_SHRINCS_SIG_HASHTYPE);
+    }
+    uint256 sighash;
+    if (!this->txdata) return HandleMissingData(m_mdb);
+    if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, hashtype, sigversion, *this->txdata, m_mdb, /*key_version=*/0x03)) {
+        return set_error(serror, SCRIPT_ERR_SHRINCS_SIG_HASHTYPE);
+    }
+    if (!VerifyShrincsSignature(sig, pubkey, sighash)) return set_error(serror, SCRIPT_ERR_SHRINCS_SIG);
     return true;
 }
 

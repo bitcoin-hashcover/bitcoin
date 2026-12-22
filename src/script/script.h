@@ -66,6 +66,17 @@ inline constexpr unsigned int ANNEX_TAG = 0x50;
 // Validation weight per passing signature (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_PER_SIGOP_PASSED{50};
 
+// Validation weight per check of a non-empty signature against a SHRINCS key in a
+// leaf of version 0xc2 (bip-tapscript-c2), by its first (indicator) byte: a stateless
+// signature (SHRINCS_STATELESS_INDICATOR) or anything else, a stateful one. Set
+// from benchmarks against BIP340's 50, on processors without SHA-256 extensions and,
+// for stateful signatures, at the greatest depth, 255. A SHRINCS signature is at least
+// 548 bytes, so a check with a signature of its own always brings more budget than it
+// costs; one that reuses a copied signature need not.
+inline constexpr uint8_t SHRINCS_STATELESS_INDICATOR{255};
+inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATEFUL{160};
+inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATELESS{750};
+
 // How much weight budget is added to the witness size (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_OFFSET{50};
 
