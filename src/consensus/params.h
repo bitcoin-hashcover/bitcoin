@@ -32,8 +32,11 @@ enum BuriedDeployment : int16_t {
     // SCRIPT_VERIFY_WITNESS is enforced from genesis, but the check for downloading
     // missing witness data is not. BIP 147 also relies on hardcoded activation height.
     DEPLOYMENT_SEGWIT,
+    // Hashstone: Pay-to-Merkle-Root outputs (BIP 360), and script leaf version 0xc2 in them and
+    // in Taproot (bip-tapscript-c2), in one activation.
+    DEPLOYMENT_HASHSTONE,
 };
-constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_SEGWIT; }
+constexpr bool ValidDeployment(BuriedDeployment dep) { return dep <= DEPLOYMENT_HASHSTONE; }
 
 enum DeploymentPos : uint16_t {
     DEPLOYMENT_TESTDUMMY,
@@ -108,6 +111,11 @@ struct Params {
      * Note that segwit v0 script rules are enforced on all blocks except the
      * BIP 16 exception blocks. */
     int SegwitHeight;
+    /** Block height at which hashstone becomes active: Pay-to-Merkle-Root outputs (BIP 360), and
+     * script leaf version 0xc2 in them and in Taproot (bip-tapscript-c2). Regtest activates it
+     * at height 1; no other network deploys it by default.
+     * -testactivationheight=hashstone@<height> sets the height, for example on a custom signet. */
+    int HashstoneHeight{std::numeric_limits<int>::max()};
     /** Don't warn about unknown BIP 9 activations below this height.
      * This prevents us from warning about the CSV, segwit and taproot activations. */
     int MinBIP9WarningHeight;
@@ -153,6 +161,8 @@ struct Params {
             return CSVHeight;
         case DEPLOYMENT_SEGWIT:
             return SegwitHeight;
+        case DEPLOYMENT_HASHSTONE:
+            return HashstoneHeight;
         } // no default case, so the compiler can warn about missing cases
         return std::numeric_limits<int>::max();
     }

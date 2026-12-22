@@ -131,7 +131,34 @@ static void VerifyNestedIfScript(benchmark::Bench& bench)
         });
 }
 
+/** Copy, hash and test one largest item throughout a leaf of version 0xc2, none of which costs validation weight. */
+static void VerifyScriptLargeItem(benchmark::Bench& bench)
+{
+    CScript script;
+    for (int i = 0; i < 100; ++i) {
+        for (const opcodetype op : {OP_RIPEMD160, OP_SHA1, OP_SHA256, OP_HASH160, OP_HASH256}) {
+            script << OP_DUP << op << OP_DROP;
+        }
+        script << OP_IFDUP;
+    }
+    script << OP_DROP << OP_1;
+
+    const std::vector<unsigned char> control{TAPROOT_LEAF_TAPSCRIPT_C2 | 1};
+    const uint256 root{ComputeP2MRMerkleRoot(control, ComputeTapleafHash(TAPROOT_LEAF_TAPSCRIPT_C2, script))};
+    const CScript script_pubkey{CScript() << OP_2 << ToByteVector(root)};
+    const CScriptWitness witness{std::vector<std::vector<unsigned char>>{
+        std::vector<unsigned char>(MAX_TAPSCRIPT_C2_ELEMENT_SIZE), {script.begin(), script.end()}, control}};
+    bench.unit("script").run([&] {
+        ScriptError err;
+        const bool success{VerifyScript(CScript(), script_pubkey, &witness,
+                                        SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2,
+                                        BaseSignatureChecker(), &err)};
+        assert(success && err == SCRIPT_ERR_OK);
+    });
+}
+
 BENCHMARK(VerifyScriptP2WPKH);
 BENCHMARK(VerifyScriptP2TR_KeyPath);
 BENCHMARK(VerifyScriptP2TR_ScriptPath);
 BENCHMARK(VerifyNestedIfScript);
+BENCHMARK(VerifyScriptLargeItem);
