@@ -7,16 +7,20 @@
 A P2MR output is a witness v2 program of 32 bytes, the root of a script tree.
 It is spent like a Taproot script path whose control block has no internal
 key. Leaves of version 0xc0 run as BIP 342 tapscript, at every depth of the
-tree, including a tree of a single leaf; other leaf versions succeed.
+tree, including a tree of a single leaf. Leaves of version 0xc2
+(bip-tapscript-c2) run as they do in Taproot; other leaf versions succeed.
 
 Spends go in blocks: relay policy does not concern this test.
 """
+
+import hashlib
 
 from test_framework.blocktools import (
     add_witness_commitment,
     create_block,
     create_coinbase,
 )
+from test_framework.crypto import shrincs
 from test_framework.key import (
     TaggedHash,
     compute_xonly_pubkey,
@@ -35,6 +39,8 @@ from test_framework.script import (
     ANNEX_TAG,
     CScript,
     LEAF_VERSION_TAPSCRIPT,
+    LEAF_VERSION_TAPSCRIPT_C2,
+    OP_1,
     OP_2,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
@@ -44,7 +50,7 @@ from test_framework.script import (
     TaprootSignatureHash,
     taproot_tree_helper,
 )
-from test_framework.script_assets import AssetDump, FLAGS_ALL
+from test_framework.script_assets import AssetDump, FLAGS_ALL, flags_without
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
@@ -56,10 +62,17 @@ ERR_SIG = "Invalid Schnorr signature"
 ERR_MISMATCH = "Witness program hash mismatch"
 ERR_CONTROL_SIZE = "Invalid Taproot control block size"
 ERR_CONTROL_BIT = "The lowest bit of the first byte of a P2MR control block must be set"
+ERR_SHRINCS_SIG = "Invalid SHRINCS signature"
 ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty top stack element"
 ERR_PUSH_SIZE = "Push value size limit exceeded"
 ERR_STACK_SIZE = "Stack size limit exceeded"
 ERR_CLEANSTACK = "Stack size must be exactly one after execution"
+ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
+
+# The deployments, besides P2MR, whose rules a leaf's spends use.
+REQUIRES = {
+    "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
+}
 
 
 class Tree:
@@ -100,7 +113,7 @@ class P2MRTest(BitcoinTestFramework):
         self.setup_clean_chain = True
 
     def block_submit(self, txs, err, msg):
-        """err None: the block must be accepted; else rejected with err in the reason."""
+        """err None: the block must be accepted; else rejected with exactly the script error err."""
         node = self.nodes[0]
         tip = node.getbestblockhash()
         height = node.getblockcount() + 1
@@ -112,7 +125,7 @@ class P2MRTest(BitcoinTestFramework):
             assert_equal(res, None)
             assert_equal(node.getbestblockhash(), block.hash_hex)
         else:
-            assert res is not None and err in res, f"{msg}: expected '{err}', got {res}"
+            assert res is not None and f"({err})" in res, f"{msg}: expected '({err})', got {res}"
             assert_equal(node.getbestblockhash(), tip)
         self.log.info(f"  {'accepted' if err is None else 'rejected'}: {msg}")
 
@@ -133,10 +146,10 @@ class P2MRTest(BitcoinTestFramework):
         return tx, [utxo[1]]
 
     @staticmethod
-    def sighash(tx, spent, tree, name, annex=None):
+    def sighash(tx, spent, tree, name, key_version=0, annex=None):
         version, script, _ = tree.leaves[name]
         return TaprootSignatureHash(tx, spent, 0, 0, scriptpath=True, leaf_script=script, leaf_ver=version,
-                                    codeseparator_pos=0xffffffff, annex=annex)
+                                    codeseparator_pos=0xffffffff, annex=annex, key_version=key_version)
 
     def attempt(self, utxos, tree, name, make_stack, err, msg, *, control=None, annex=None):
         tx, spent = self.spend(next(utxos))
@@ -146,7 +159,7 @@ class P2MRTest(BitcoinTestFramework):
             stack.append(annex)
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
-        requires = {"P2MR"}
+        requires = {"P2MR"} | REQUIRES.get(name, set())
         self.dump.add(tx, spent, 0, FLAGS_ALL, f"p2mr/{name}: {msg}", err, requires)
         self.block_submit([tx], err, msg)
 
@@ -202,6 +215,8 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"", b""], ERR_EVAL_FALSE, "empty signatures leave 0")
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"\x01" * 64, b""], ERR_SIG, "invalid signature")
 
+        self.shrincs_keys()
+
         self.log.info("Tapscript's consensus limits apply unchanged, as in a Taproot script path")
         utxos = self.fund(tree, 4)
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 521] + schnorr(tree, "secp")(tx, sp), ERR_PUSH_SIZE,
@@ -219,23 +234,29 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, deep, "deep", schnorr(deep, "deep"), ERR_CONTROL_SIZE, "a Merkle path of 129 nodes",
                      control=deep.control("deep") + bytes(32))
 
-        self.log.info("Witness stacks too small for a script path")
-        utxos = self.fund(tree, 2)
-        for stack, msg in (([tree.control("future")], "one element"),
-                           ([tree.control("future"), bytes([ANNEX_TAG])], "two elements, the last an annex")):
+        self.log.info("Witness stacks too small for a script path, and an empty control block")
+        utxos = self.fund(tree, 4)
+        for stack, err, msg in (([], ERR_WITNESS_EMPTY, "no elements"),
+                                ([tree.control("future")], ERR_MISMATCH, "one element"),
+                                ([tree.control("future"), bytes([ANNEX_TAG])], ERR_MISMATCH, "two elements, the last an annex"),
+                                ([bytes(tree.leaves["future"][1]), b""], ERR_CONTROL_SIZE, "an empty control block")):
             tx, spent = self.spend(next(utxos))
             tx.wit.vtxinwit = [CTxInWitness()]
             tx.wit.vtxinwit[0].scriptWitness.stack = stack
-            self.dump.add(tx, spent, 0, FLAGS_ALL, f"p2mr/short: {msg}", ERR_MISMATCH, ["P2MR"])
-            self.block_submit([tx], ERR_MISMATCH, msg)
+            self.dump.add(tx, spent, 0, FLAGS_ALL, f"p2mr/short: {msg}", err, ["P2MR"])
+            self.block_submit([tx], err, msg)
 
         self.log.info("Relay: P2MR spends are standard only where P2MR is active")
-        utxos = self.fund(tree, 4)
+        decoded = self.nodes[0].decodescript(tree.spk.hex())
+        assert_equal(decoded["type"], "witness_v2_p2mr")
+        assert "p2sh" not in decoded and "segwit" not in decoded, decoded
+        utxos = self.fund(tree, 6)
 
-        def leaf_spend(name, make_stack):
+        def leaf_spend(name, make_stack, annex=None):
             tx, spent = self.spend(next(utxos))
             tx.wit.vtxinwit = [CTxInWitness()]
-            tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(tree.leaves[name][1]), tree.control(name)]
+            tx.wit.vtxinwit[0].scriptWitness.stack = (make_stack(tx, spent) + [bytes(tree.leaves[name][1]), tree.control(name)] +
+                                                      ([annex] if annex is not None else []))
             return tx.serialize().hex()
 
         def secp_spend():
@@ -245,10 +266,56 @@ class P2MRTest(BitcoinTestFramework):
         self.log.info("Relay: P2MR has Taproot's tapscript stack item limit of 80 bytes")
         res = self.nodes[0].testmempoolaccept([leaf_spend("drop", lambda tx, sp: schnorr(tree, "drop")(tx, sp) + [b"\x01" * 81])])[0]
         assert_equal(res["reject-reason"], "bad-witness-nonstandard")
+        self.log.info("Relay: an annex, and a leaf version other than 0xc0 and 0xc2, are non-standard")
+        annex = bytes([ANNEX_TAG])
+        res = self.nodes[0].testmempoolaccept([leaf_spend("secp", schnorr(tree, "secp", annex), annex=annex)])[0]
+        assert_equal(res["reject-reason"], "bad-witness-nonstandard")
+        res = self.nodes[0].testmempoolaccept([leaf_spend("future", lambda tx, sp: [])])[0]
+        assert not res["allowed"] and "Taproot version reserved for soft-fork upgrades" in res["reject-reason"], res
         self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
+        assert_equal(self.nodes[0].getdeploymentinfo()["deployments"]["hashstone"], {"type": "buried", "active": False, "height": 100000})
         res = self.nodes[0].testmempoolaccept([secp_spend()])[0]
         assert not res["allowed"] and "Witness version reserved for soft-fork upgrades" in res["reject-reason"], res
+        self.log.info("Before activation a P2MR spend is not checked: a block takes an invalid signature")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x01" * 64, bytes(tree.leaves["secp"][1]), tree.control("secp")]
+        self.dump.add(tx, spent, 0, flags_without("P2MR", "TAPSCRIPT_C2"), "p2mr/inactive: invalid signature", None, ["P2MR"])
+        self.block_submit([tx], None, "invalid signature before activation")
         self.dump.write()
+
+    def shrincs_keys(self):
+        """Leaves of version 0xc2 (bip-tapscript-c2), with SHRINCS keys and large elements, as in Taproot script paths."""
+        sk = generate_privkey()
+        pk = compute_xonly_pubkey(sk)[0]
+        sh_sk, sh_pk = shrincs.shrincs_keygen(hashlib.sha384(b"p2mr").digest(), bytes([0, 4]))
+
+        def shrincs_sig(tree, name, counter):
+            return lambda tx, sp: [shrincs.shrincs_sign(self.sighash(tx, sp, tree, name, key_version=0x03), b"bitcoin/tapscript",
+                                                        sh_sk, counter, None)]
+
+        self.log.info("SHRINCS keys run in P2MR leaves")
+        tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
+                     [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
+                      ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
+        utxos = self.fund(tree, 7)
+        self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
+        self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
+        self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
+
+        def both(tx, sp):
+            return [sign_schnorr(sk, self.sighash(tx, sp, tree, "shrincs2"), bytes(32))] + shrincs_sig(tree, "shrincs2", 1)(tx, sp)
+        self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
+        self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
+        self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+
+        self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = (shrincs_sig(tree, "shrincs", None)(tx, spent) +
+                                                  [bytes(tree.leaves["shrincs"][1]), tree.control("shrincs")])
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert res["allowed"], res
 
 
 if __name__ == '__main__':
