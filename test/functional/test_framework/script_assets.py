@@ -14,7 +14,7 @@ from collections import OrderedDict
 import json
 
 # Consensus flags of a block where every deployment of this branch is active.
-FLAGS_ALL = "P2SH,DERSIG,CHECKLOCKTIMEVERIFY,CHECKSEQUENCEVERIFY,WITNESS,NULLDUMMY,TAPROOT,P2MR"
+FLAGS_ALL = "P2SH,DERSIG,CHECKLOCKTIMEVERIFY,CHECKSEQUENCEVERIFY,WITNESS,NULLDUMMY,TAPROOT,P2MR,TAPSCRIPT_C2"
 
 
 def flags_without(*names):
@@ -29,7 +29,9 @@ class AssetDump:
         self.entries = []
 
     def add(self, tx, prevouts, index, flags, comment, error, requires):
-        """tx: the spending transaction, with the witness of input index set.
+        """tx: the spending transaction, with the witness of input index set. Only that input's
+        scriptSig and witness are recorded: tx is serialized without witnesses, so any other input
+        has none, and a consumer checks input index alone, as pq_script_assets_tests does.
         error None: the spend is valid; else the expected ScriptErrorString.
         requires: the flags of the deployments whose rules the spend exercises, so that an
         implementation of some of them can check the entries that use only those."""
