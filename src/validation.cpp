@@ -1127,13 +1127,16 @@ bool MemPoolAccept::PolicyScriptChecks(Workspace& ws)
 
     script_verify_flags scriptVerifyFlags = (m_pool.m_opts.require_standard ? STANDARD_SCRIPT_VERIFY_FLAGS : m_active_chainstate.m_chainman.m_all_consensus_script_flags);
     // Until a deployment of this branch is active for the next block, its script rules stay
-    // unknown to the mempool, so spends that use them fail as non-standard. As with Taproot
-    // before its activation, a P2MR input is not an unknown witness program to
+    // unknown to the standard mempool, so spends that use them fail as non-standard. As with
+    // Taproot before its activation, a P2MR input is not an unknown witness program to
     // ValidateInputsStandardness, and IsWitnessStandard applies P2MR's witness limits to it,
     // so such a spend may fail one of those first, with a different reject reason.
+    // A mempool that accepts non-standard transactions has no flag that discourages such spends,
+    // so it keeps the rules: a spend that they make invalid would otherwise stay in the mempool
+    // across the activation, and end up in block templates.
     const CBlockIndex* tip{m_active_chainstate.m_chain.Tip()};
     const ChainstateManager& chainman{m_active_chainstate.m_chainman};
-    if (!DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_HASHSTONE)) scriptVerifyFlags &= ~(SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2);
+    if (m_pool.m_opts.require_standard && !DeploymentActiveAfter(tip, chainman, Consensus::DEPLOYMENT_HASHSTONE)) scriptVerifyFlags &= ~(SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2);
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
