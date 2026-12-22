@@ -166,12 +166,12 @@ class P2MRTest(BitcoinTestFramework):
         self.log.info("Script tree of depth 2: tapscript leaves run, other leaf versions succeed")
         tree = Tree([("secp", CScript([pk, OP_CHECKSIG])),
                      [("drop", CScript([OP_DROP, pk, OP_CHECKSIG])),
-                      ("future", CScript([OP_FALSE]), 0xc2)]])
+                      ("future", CScript([OP_FALSE]), 0xc4)]])
         utxos = self.fund(tree, 11)
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), None, "secp256k1 key, valid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 64], ERR_SIG, "secp256k1 key, invalid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b""], ERR_EVAL_FALSE, "secp256k1 key, empty signature leaves false")
-        self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc2 succeeds unexecuted")
+        self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted")
         bad_bit = bytes([tree.control("secp")[0] & 0xfe]) + tree.control("secp")[1:]
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), ERR_CONTROL_BIT, "lowest bit of the control byte unset",
                      control=bad_bit)
@@ -186,7 +186,7 @@ class P2MRTest(BitcoinTestFramework):
                      annex=annex)
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp", annex), None, "with an annex the signature covers",
                      annex=annex)
-        self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc2 with an annex",
+        self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc4 with an annex",
                      annex=bytes([ANNEX_TAG, 1]))
 
         self.log.info("Script tree of depth 0: its one leaf runs too (BIP 360 0.13.0)")
@@ -209,7 +209,7 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b""] * 1000 + schnorr(tree, "secp")(tx, sp), ERR_STACK_SIZE,
                      "1001 initial stack elements")
         self.attempt(utxos, tree, "future", lambda tx, sp: [b"\x01" * 521] * 1001, None,
-                     "leaf version 0xc2 is not tapscript, so no limit applies")
+                     "leaf version 0xc4 is not tapscript, so no limit applies")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 520] * 998 + schnorr(tree, "secp")(tx, sp), ERR_CLEANSTACK,
                      "999 initial stack elements of 520 bytes run (the key push makes 1000)")
         deep_path = [bytes([i]) * 32 for i in range(128)]
@@ -245,7 +245,7 @@ class P2MRTest(BitcoinTestFramework):
         self.log.info("Relay: P2MR has Taproot's tapscript stack item limit of 80 bytes")
         res = self.nodes[0].testmempoolaccept([leaf_spend("drop", lambda tx, sp: schnorr(tree, "drop")(tx, sp) + [b"\x01" * 81])])[0]
         assert_equal(res["reject-reason"], "bad-witness-nonstandard")
-        self.restart_node(0, extra_args=["-testactivationheight=p2mr@100000"])
+        self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
         res = self.nodes[0].testmempoolaccept([secp_spend()])[0]
         assert not res["allowed"] and "Witness version reserved for soft-fork upgrades" in res["reject-reason"], res
         self.dump.write()
