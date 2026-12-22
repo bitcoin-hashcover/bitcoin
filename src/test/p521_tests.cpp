@@ -4,6 +4,9 @@
 
 #include <script/p521.h>
 
+#include <primitives/transaction.h>
+#include <script/interpreter.h>
+#include <script/sigcache.h>
 #include <secp521r1.h>
 #include <secp521r1_schnorrsig.h>
 #include <test/data/p521_schnorr_vectors.json.h>
@@ -112,6 +115,47 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
     }
     BOOST_CHECK_EQUAL(msg32, 16U);
     BOOST_CHECK_EQUAL(valid, 2U);
+}
+
+BOOST_AUTO_TEST_CASE(p521_signature_cache)
+{
+    const CTransaction tx{CMutableTransaction{}};
+    PrecomputedTransactionData txdata;
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const auto entry{[&](const uint256& hash, std::span<const unsigned char> s, std::span<const unsigned char> key) {
+        uint256 e;
+        cache.ComputeEntryP521(e, hash, s, key);
+        return e;
+    }};
+    const CachingTransactionSignatureChecker storing{&tx, 0, 0, /*storeIn=*/true, cache, txdata};
+    const CachingTransactionSignatureChecker reading{&tx, 0, 0, /*storeIn=*/false, cache, txdata};
+    size_t checked{0};
+    for (const P521Vector& v : ReadVectors()) {
+        if (!v.valid || v.msg.size() != 32) continue;
+        ++checked;
+        const uint256 sighash{Msg32(v.msg)};
+        // A failed verification is not stored.
+        auto bad_sig{v.sig};
+        bad_sig[v.sig.size() - 1] ^= 1;
+        BOOST_CHECK(!storing.VerifyP521Signature(bad_sig, v.pubkey, sighash));
+        BOOST_CHECK(!cache.Get(entry(sighash, bad_sig, v.pubkey), /*erase=*/false));
+        // A valid one is stored under its message, key and signature.
+        BOOST_CHECK(!cache.Get(entry(sighash, v.sig, v.pubkey), /*erase=*/false));
+        BOOST_CHECK(storing.VerifyP521Signature(v.sig, v.pubkey, sighash));
+        BOOST_CHECK(cache.Get(entry(sighash, v.sig, v.pubkey), /*erase=*/false));
+        // Another message, key or signature misses.
+        uint256 other_hash{sighash};
+        other_hash.begin()[0] ^= 1;
+        auto other_key{v.pubkey};
+        other_key[0] ^= 0x80;
+        BOOST_CHECK(!cache.Get(entry(other_hash, v.sig, v.pubkey), /*erase=*/false));
+        BOOST_CHECK(!cache.Get(entry(sighash, v.sig, other_key), /*erase=*/false));
+        // A hit is accepted without verification: an entry set for the invalid signature passes it.
+        BOOST_CHECK(!reading.VerifyP521Signature(bad_sig, v.pubkey, sighash));
+        cache.Set(entry(sighash, bad_sig, v.pubkey));
+        BOOST_CHECK(reading.VerifyP521Signature(bad_sig, v.pubkey, sighash));
+    }
+    BOOST_CHECK_EQUAL(checked, 2U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
