@@ -2,7 +2,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or https://opensource.org/license/mit/.
 
-# P-521 Schnorr verification (bip-p521-tapscript) from the src/secp521r1
+# P-521 Schnorr verification (bip-tapscript-c2) from the src/secp521r1
 # subtree (rbitcoin-org/libsecp521r1), portable C. Each .c here includes one
 # unit of the subtree: the library, or one of its precomputed tables. An
 # object library, so that bitcoin_consensus and the kernel library both
