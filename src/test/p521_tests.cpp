@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(library_vectors)
         BOOST_CHECK_MESSAGE(ok == v.valid, v.comment);
         valid += v.valid;
     }
-    BOOST_CHECK_EQUAL(rows, 19U);
+    BOOST_CHECK_EQUAL(rows, 23U);
     BOOST_CHECK_EQUAL(valid, 5U);
     // x = 0 is a point on P-521: both of its 66-byte encodings are keys.
     for (const unsigned char top : {0x00, 0x80}) {
@@ -110,7 +110,7 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
         compressed.insert(compressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
         BOOST_CHECK(!P521Verify(v.sig, compressed, msg));
     }
-    BOOST_CHECK_EQUAL(msg32, 16U);
+    BOOST_CHECK_EQUAL(msg32, 20U);
     BOOST_CHECK_EQUAL(valid, 2U);
 }
 
