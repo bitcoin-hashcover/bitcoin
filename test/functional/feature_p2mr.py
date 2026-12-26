@@ -157,7 +157,7 @@ class P2MRTest(BitcoinTestFramework):
         return TaprootSignatureHash(tx, spent, 0, 0, scriptpath=True, leaf_script=script, leaf_ver=version,
                                     codeseparator_pos=0xffffffff, annex=annex, key_version=key_version)
 
-    def attempt(self, utxos, tree, name, make_stack, err, msg, *, control=None, annex=None):
+    def attempt(self, utxos, tree, name, make_stack, err, msg, *, control=None, annex=None, requires=None):
         tx, spent = self.spend(next(utxos))
         _, script, _ = tree.leaves[name]
         stack = make_stack(tx, spent) + [bytes(script), tree.control(name) if control is None else control]
@@ -165,7 +165,8 @@ class P2MRTest(BitcoinTestFramework):
             stack.append(annex)
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
-        requires = {"P2MR"} | REQUIRES.get(name, set())
+        if requires is None:
+            requires = {"P2MR"} | REQUIRES.get(name, set())
         self.dump.add(tx, spent, 0, FLAGS_ALL, f"p2mr/{name}: {msg}", err, requires)
         self.block_submit([tx], err, msg)
 
@@ -305,7 +306,7 @@ class P2MRTest(BitcoinTestFramework):
         tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
                       ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
-        utxos = self.fund(tree, 7)
+        utxos = self.fund(tree, 9)
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
         self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
@@ -315,6 +316,20 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+        control = tree.control("shrincs")
+        assert_equal(control[0], LEAF_VERSION_TAPSCRIPT_C2 | 1)
+        self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 2), ERR_CONTROL_BIT,
+                     "SHRINCS key, control byte 0xc2 (lowest bit unset)", control=bytes([control[0] & 0xfe]) + control[1:],
+                     requires={"P2MR"})
+
+        # One deployment activates P2MR and leaf version 0xc2 together, so no node has P2MR without
+        # TAPSCRIPT_C2. Only the dump records that case: a 0xc2 leaf is then an unknown leaf version,
+        # which succeeds unexecuted, even with an invalid signature. pq_script_assets_tests checks it.
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [bytes([254]) + b"\x01" * 547, bytes(tree.leaves["shrincs"][1]), control]
+        self.dump.add(tx, spent, 0, flags_without("TAPSCRIPT_C2"), "p2mr/shrincs: TAPSCRIPT_C2 inactive, invalid signature",
+                      None, ["P2MR"])
 
         self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
         tx, spent = self.spend(next(utxos))

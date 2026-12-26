@@ -324,7 +324,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(148)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -348,6 +348,13 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("single", alter(sig(a, "single"), lambda s: s + b"\x01\x01"), ERR_SIG_SIZE, "S + 2 bytes")
         self.attempt("single", alter(sig(a, "single"), lambda s: s[:-1]), ERR_SIG_SIZE, "S - 1 bytes")
         self.attempt("single", sig(a, "single", counter=20), None, "stateful signature at depth 21 (3-byte leaf index)")
+        # Each side of the leaf index width changes below depth 24: 1 byte to depth 8, 2 to 16.
+        for counter, width in ((7, 1), (8, 2), (15, 2), (16, 3)):
+            self.attempt("single", sig(a, "single", counter=counter), None,
+                         f"stateful signature at depth {counter + 1} ({width}-byte leaf index)")
+        # At depth 1 the leaf index must be below 2; it is the byte after the indicator and R.
+        self.attempt("single", alter(sig(a, "single", counter=0), lambda s: s[:17] + b"\x02" + s[18:]), ERR_SIG,
+                     "stateful signature at depth 1, leaf index 2 (out of range)")
         self.attempt("deep", sig(deep, "deep", counter=254), None, "stateful signature at depth 255 (4615 bytes)")
         self.attempt("deep", sig(deep, "deep", SIGHASH_ALL, counter=255), None, "stateful signature at depth 255, leaf index 0, explicit SIGHASH_ALL")
         self.attempt("deep", alter(sig(deep, "deep", counter=254), lambda s: s[:-1] + bytes([s[-1] ^ 1])), ERR_SIG,
